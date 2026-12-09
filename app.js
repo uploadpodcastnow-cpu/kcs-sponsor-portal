@@ -589,7 +589,8 @@ function sponsorDetail(s) {
       (s.trackingLink ? '<div class="url">' + (isUrl(s.trackingLink) ? '<a href="' + esc(s.trackingLink) + '" target="_blank" rel="noopener">' + esc(s.trackingLink) + '</a>' : esc(s.trackingLink)) + '</div>' : '<div class="url k-note">Not added yet — this is the one link we push listeners to.</div>') + '</div>' +
       (s.trackingLink ? '<button class="k-btn sm" data-act="copy" data-v="' + esc(s.trackingLink) + '">Copy</button>' : '') +
       '<button class="k-btn sm" data-act="edit-links">' + (s.trackingLink ? 'Edit' : 'Add link') + '</button>' +
-      (s.driveLink ? '<a class="k-btn sm" style="text-decoration:none;color:inherit" href="' + esc(s.driveLink) + '" target="_blank" rel="noopener">Drive folder ↗</a>' : '') + '</div>' +
+      (s.driveLink ? '<a class="k-btn sm" style="text-decoration:none;color:inherit" href="' + esc(s.driveLink) + '" target="_blank" rel="noopener">Drive folder ↗</a>' : '') +
+      (s.reportLink && isUrl(s.reportLink) ? '<a class="k-btn sm" style="text-decoration:none;color:inherit" href="' + esc(s.reportLink) + '" target="_blank" rel="noopener">Sponsor Report ↗</a>' : '') + '</div>' +
 
     '<div class="k-card soft"><div class="k-row" style="margin-bottom:10px"><h3 class="k-h3" style="margin:0">' + monthName(m) + '</h3><span class="k-sp"></span>' +
       '<button class="k-btn sm" data-act="apply-pkg">Apply package to ' + monthName(m, true).split(' ')[0] + '</button>' +
@@ -746,6 +747,7 @@ var MODALS = {
     var s = sponsor(UI.sponsorId);
     return '<h3>Links</h3><label class="k-field"><span>Master tracking link (the one link we push listeners to)</span><input class="k-in" name="trackingLink" value="' + esc(s.trackingLink || '') + '" placeholder="https://…" autofocus></label>' +
       '<label class="k-field" style="margin-top:12px"><span>Google Drive folder</span><input class="k-in" name="driveLink" value="' + esc(s.driveLink || '') + '" placeholder="https://drive.google.com/…"></label>' +
+      '<label class="k-field" style="margin-top:12px"><span>Sponsor report link (opens from the “Sponsor Report” button)</span><input class="k-in" name="reportLink" value="' + esc(s.reportLink || '') + '" placeholder="https://uploadpodcastnow-cpu.github.io/kcs-sponsor-reports/…"></label>' +
       '<div class="k-mfoot"><button class="k-btn" data-act="close">Cancel</button><button class="k-btn pri" data-act="save-links">Save</button></div>';
   },
   newSponsor: function () {
@@ -959,7 +961,7 @@ function handleClick(e) {
     case 'color': openModal('color'); break;
     case 'pick-color': s.color = v; save(); renderModal(); break;
     case 'edit-links': openModal('links'); break;
-    case 'save-links': { var lf = formVals(); s.trackingLink = lf.trackingLink.trim(); s.driveLink = lf.driveLink.trim(); save(); closeModal(); break; }
+    case 'save-links': { var lf = formVals(); s.trackingLink = lf.trackingLink.trim(); s.driveLink = lf.driveLink.trim(); s.reportLink = (lf.reportLink || '').trim(); save(); closeModal(); break; }
     case 'copy': if (navigator.clipboard) navigator.clipboard.writeText(v).then(function () { toast('Link copied.'); }, function () { toast('Could not copy — select the link and copy it.'); }); break;
     case 'delete-sponsor':
       confirmThen('Delete ' + s.name + '?', 'This removes the sponsor, their ' + placementsFor(s.id).length + ' placements and ' + tasksFor(s.id).length + ' tasks. There is no undo (download a backup first if unsure).', 'Delete', function () {
