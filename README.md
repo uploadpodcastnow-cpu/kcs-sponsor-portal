@@ -51,6 +51,8 @@ If Assembly only takes a URL, turn on GitHub Pages for this repo and use
 
 3. Open it, go to **Backup & import**, and import the old board's backup.
 
+`index.html` loads `app.js?v=<date>`: bump that date after each change to `app.js` so browsers fetch the new code instead of a cached copy.
+
 jsDelivr caches `@main` for up to 12 hours. After pushing a change, open
 `https://purge.jsdelivr.net/gh/uploadpodcastnow-cpu/kcs-sponsor-portal@main/app.js` to update it right away.
 
