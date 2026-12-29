@@ -687,11 +687,11 @@ function taskTable(ts, showSponsor) {
 }
 function proofCell(t) {
   var p = t.proof || {}, out = [];
-  if (p.url) out.push('<a href="' + esc(p.url) + '" target="_blank" rel="noopener">Link ↗</a>');
+  if (p.url) out.push('<a href="' + esc(p.url) + '" target="_blank" rel="noopener" style="white-space:nowrap">Link ↗</a>');
   if (p.image) out.push(/^data:/.test(p.image) ? '<img class="k-thumb" alt="Screenshot proof" src="' + esc(p.image) + '" data-act="view-img" data-id="' + t.id + '">' : '<a href="' + esc(p.image) + '" target="_blank" rel="noopener">Screenshot ↗</a>');
   if (t.status === 'done' && !p.url && !p.image) out.push('<span class="k-pill a">No proof</span>');
-  if (t.notes) out.push('<span class="k-note" title="' + esc(t.notes) + '">' + esc(t.notes.length > 40 ? t.notes.slice(0, 40) + '…' : t.notes) + '</span>');
-  return '<span class="k-proof">' + (out.join(' ') || '<span class="k-note">—</span>') + '</span>';
+  var notes = [p.note, t.notes].filter(Boolean).map(function (n) { return '<div class="k-note" style="margin-top:4px;white-space:normal;overflow-wrap:anywhere">' + esc(n) + '</div>'; }).join('');
+  return '<span class="k-proof">' + (out.join(' ') || (notes ? '' : '<span class="k-note">—</span>')) + '</span>' + notes;
 }
 function viewTasks() {
   var m = UI.month;
@@ -759,7 +759,7 @@ var MODALS = {
   importContract: function () {
     return 'wide<h3>Import from contract</h3><p class="k-note">Open the contract (Word, PDF or Google Doc), select all, copy, and paste it here. A .txt file works too.</p>' +
       '<textarea class="k-in" name="text" style="min-height:240px" placeholder="Paste contract text…" autofocus></textarea>' +
-      '<div class="k-row" style="margin-top:8px"><input type="file" accept=".txt,.md,text/plain" data-act="contract-file" aria-label="Load a .txt file"></div>' +
+      '<div class="k-row" style="margin-top:8px"><input type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" data-act="contract-file" aria-label="Load a PDF, Word (.docx) or .txt file"></div>' +
       '<div class="k-mfoot"><button class="k-btn" data-act="new-sponsor">Back</button><button class="k-btn pri" data-act="ns-parse">Read contract</button></div>';
   },
   guided: function (a) {
@@ -1080,7 +1080,14 @@ function handleChange(e) {
     }
     case 'day-rec-date': { var d2 = UI.modal.arg.date; D.days[d2] = D.days[d2] || {}; D.days[d2].recordedOn = el.value; save(); break; }
     case 'proof-file': if (el.files[0]) takeShot(el.files[0]); break;
-    case 'contract-file': if (el.files[0]) { var fr = new FileReader(); fr.onload = function () { document.querySelector('#k-modal textarea[name=text]').value = fr.result; }; fr.readAsText(el.files[0]); } break;
+    case 'contract-file': if (el.files[0]) {
+      var ta = document.querySelector('#k-modal textarea[name=text]'), was = ta.placeholder; ta.placeholder = 'Reading ' + el.files[0].name + '…';
+      readContractFile(el.files[0]).then(function (txt) {
+        ta.placeholder = was;
+        if (!String(txt).trim()) { toast('No text found in that file — if it is a scanned PDF, copy and paste the text instead.'); return; }
+        ta.value = txt;
+      }, function (err) { ta.placeholder = was; toast('Could not read that file (' + err.message + '). Copy and paste the text instead.'); });
+    } break;
     case 'import-file': if (el.files[0]) readBackup(el.files[0]); break;
   }
 }
@@ -1108,6 +1115,41 @@ document.addEventListener('paste', function (e) {
 });
 
 /* ------------------------------------------------------------------ contract reader */
+// Reads a contract file into plain text: PDF (pdf.js) and Word .docx (mammoth) load from cdnjs only when needed.
+var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+var MAMMOTH_URL = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+function loadScript(src) {
+  return new Promise(function (res, rej) {
+    var ex = document.querySelector('script[src="' + src + '"]');
+    if (ex && ex.dataset.loaded) return res();
+    var sc = ex || document.createElement('script');
+    sc.addEventListener('load', function () { sc.dataset.loaded = '1'; res(); });
+    sc.addEventListener('error', function () { rej(new Error('the file reader did not load')); });
+    if (!ex) { sc.src = src; document.head.appendChild(sc); }
+  });
+}
+function readContractFile(file) {
+  var name = (file.name || '').toLowerCase();
+  if (/\.pdf$/.test(name) || file.type === 'application/pdf') {
+    return loadScript(PDFJS_URL).then(function () {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      return file.arrayBuffer();
+    }).then(function (buf) { return window.pdfjsLib.getDocument({ data: buf }).promise; }).then(function (pdf) {
+      var pages = [];
+      for (var i = 1; i <= pdf.numPages; i++) pages.push(pdf.getPage(i).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
+        return tc.items.map(function (it) { return it.str + (it.hasEOL ? '\n' : ' '); }).join('');
+      }));
+      return Promise.all(pages).then(function (a) { return a.join('\n\n'); });
+    });
+  }
+  if (/\.docx$/.test(name)) {
+    return loadScript(MAMMOTH_URL).then(function () { return file.arrayBuffer(); })
+      .then(function (buf) { return window.mammoth.extractRawText({ arrayBuffer: buf }); }).then(function (r) { return r.value; });
+  }
+  if (/\.doc$/.test(name)) return Promise.reject(new Error('old .doc files are not supported — save it as .docx or PDF'));
+  return file.text();
+}
 function parseContract(txt) {
   var t = txt.replace(/\r/g, ''), found = [], d = { pkg: { extras: [] }, status: 'Contracted' };
   var words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
