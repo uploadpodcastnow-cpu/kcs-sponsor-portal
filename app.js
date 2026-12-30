@@ -122,7 +122,7 @@ function isEpisodeDay(s) { var d = parseD(s).getDay(); return d === 1 || d === 3
 
 /* ------------------------------------------------------------------ storage */
 var API = window.KCS_API_URL || '', KEY = window.KCS_API_KEY || '';
-var CAN_UPLOAD = !API; // the Apps Script store keeps no files: proof screenshots are added as a link there
+var CAN_UPLOAD = true; // the Apps Script store saves proof screenshots to a Drive folder; elsewhere they are kept with the task
 var LS_DATA = 'kcs_portal_data_v1';
 var saveState = 'idle', saveTimer = null, dirty = false, lastError = '';
 function api(body) {
@@ -182,7 +182,7 @@ function assemble(meta, docs) {
 function rememberDocs() { var b = bundle(); dbDocs = {}; Object.keys(b).forEach(function (k) { dbDocs[k] = JSON.stringify(b[k]); }); }
 function applyRemote(meta, docs) {
   if (dirty || dbWriting) { dbStash = { meta: meta, docs: docs }; return; }
-  D = assemble(meta, docs); rememberDocs();
+  D = assemble(meta, docs); rememberDocs(); autoComplete();
   if (UI.modal) needRender = true; else if (root.querySelector('.k-top')) render();
 }
 function dbStart(db) {
@@ -267,7 +267,14 @@ function flush() {
 }
 function refreshFromServer() {
   if (!API || dirty || UI.modal) return;
-  api({ action: 'load' }).then(function (r) { if (r.ok && r.version !== version && !dirty) { D = normalize(r.data); version = r.version; render(); } }).catch(function () {});
+  api({ action: 'load' }).then(function (r) { if (r.ok && r.version !== version && !dirty) { D = normalize(r.data); version = r.version; autoComplete(); render(); } }).catch(function () {});
+}
+// A deal past its end date becomes Completed the next day, unless it is set to auto-renew.
+function autoComplete() {
+  var n = 0, td = today();
+  D.sponsors.forEach(function (sp) { if (sp.endDate && sp.endDate < td && !sp.autoRenews && sp.status !== 'Completed') { sp.status = 'Completed'; n++; } });
+  if (n) save();
+  return n;
 }
 window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -846,10 +853,10 @@ var MODALS = {
     var t = D.tasks.filter(function (x) { return x.id === a.id; })[0], ty = t.typeId ? typeById(t.typeId) : null;
     var wantShot = ty && ty.proof === 'screenshot';
     return '<h3>Mark done</h3><p style="margin:0 0 12px"><b>' + esc(taskTitle(t)) + '</b>' + (sponsor(t.sponsorId) ? ' · ' + esc(sponsor(t.sponsorId).name) : '') + '</p>' +
-      '<p class="k-note" style="margin:0 0 12px">Add proof it went out: a link to the post, or a screenshot for stories and email newsletters' + (wantShot ? ' (a screenshot is usual for this one)' : '') + '.</p>' +
-      '<label class="k-field"><span>Link to the post or episode</span><input class="k-in" name="url" placeholder="https://…" value="' + esc((t.proof && t.proof.url) || '') + '"' + (wantShot ? '' : ' autofocus') + '></label>' +
-      (CAN_UPLOAD ? '<label class="k-field" style="margin-top:12px"><span>Screenshot</span><input class="k-in" type="file" accept="image/*" name="shot" data-act="proof-file"></label>' +
-      '<div id="k-shot-prev" style="margin-top:8px">' + (a.image ? '<img src="' + esc(a.image) + '" style="max-width:100%;max-height:220px;border-radius:6px;border:1px solid var(--line)">' : '') + '</div>' +
+      '<p class="k-note" style="margin:0 0 12px">Optional: add proof it went out — a link to the post, or a screenshot for stories and email newsletters' + (wantShot ? ' (a screenshot is usual for this one)' : '') + '.</p>' +
+      '<label class="k-field"><span>Link to the post or episode (optional)</span><input class="k-in" name="url" placeholder="https://…" value="' + esc((t.proof && t.proof.url) || '') + '"' + (wantShot ? '' : ' autofocus') + '></label>' +
+      (CAN_UPLOAD ? '<label class="k-field" style="margin-top:12px"><span>Screenshot (optional)</span><input class="k-in" type="file" accept="image/*" name="shot" data-act="proof-file"></label>' +
+      '<div id="k-shot-prev" style="margin-top:8px">' + (a.image ? (/^data:/.test(a.image) ? '<img src="' + esc(a.image) + '" style="max-width:100%;max-height:220px;border-radius:6px;border:1px solid var(--line)">' : '<span class="k-pill g">Screenshot uploaded</span> <a href="' + esc(a.image) + '" target="_blank" rel="noopener">Open ↗</a>') : '') + '</div>' +
       '<p class="k-note" style="margin:6px 0 0">Tip: you can also paste a screenshot straight into this box (Ctrl/⌘+V).</p>'
       : '<p class="k-note" style="margin:8px 0 0">For a story or newsletter, save the screenshot to the sponsor\'s Drive folder and paste its share link above.</p>') +
       '<label class="k-field" style="margin-top:12px"><span>Note (optional)</span><input class="k-in" name="note"></label>' +
@@ -1004,9 +1011,10 @@ function handleClick(e) {
     case 'proof-skip': case 'proof-save': {
       var pt = D.tasks.filter(function (x) { return x.id === UI.modal.arg.id; })[0], pv = formVals();
       if (act === 'proof-save') {
-        if (!pv.url.trim() && !UI.modal.arg.image) { toast('Add a link or a screenshot — or choose “Done without proof”.'); break; }
+        if (UI.modal.arg.uploading) { toast('The screenshot is still uploading — one moment.'); break; }
         if (pv.url.trim() && !isUrl(pv.url.trim())) { toast('That link should start with https://'); break; }
-        pt.proof = { url: pv.url.trim(), image: UI.modal.arg.image || '', note: pv.note, at: new Date().toISOString() };
+        if (pv.url.trim() || UI.modal.arg.image) pt.proof = { url: pv.url.trim(), image: UI.modal.arg.image || '', note: pv.note, at: new Date().toISOString() };
+        else act = 'proof-skip';
       }
       if (pv.note && act === 'proof-skip') pt.notes = (pt.notes ? pt.notes + ' · ' : '') + pv.note;
       pt.status = 'done'; pt.doneAt = new Date().toISOString(); save(); closeModal(); break;
@@ -1297,7 +1305,7 @@ function convertOldBoard(raw) {
 }
 
 /* ------------------------------------------------------------------ start */
-load().then(function () { saveState = 'idle'; render(); if (API) setInterval(refreshFromServer, 45000); })
+load().then(function () { saveState = 'idle'; autoComplete(); render(); if (API) setInterval(refreshFromServer, 45000); })
   .catch(function (err) {
     root.innerHTML = '<div class="k-main"><div class="k-banner">The sponsorship board could not load (' + esc(err.message) + '). <button class="k-btn sm" onclick="location.reload()">Try again</button></div></div>';
   });

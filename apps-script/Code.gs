@@ -1,8 +1,8 @@
 /**
  * Kirk Cameron Show Sponsorship Portal — shared data store.
  *
- * Keeps the board in this script's own storage (Script Properties). It needs no access to Drive, Gmail or
- * anything else in the Google account, so Google does not block it.
+ * Keeps the board in this script's own storage (Script Properties). Proof screenshots go to one Drive folder the script
+ * creates; it can only touch files it made itself (drive.file).
  *
  * Setup: paste this file into a new Apps Script project, run setup() once (it prints the shared key in the
  * execution log), then Deploy → New deployment → Web app, set Execute as: Me and Who has access: Anyone.
@@ -73,5 +73,34 @@ function doPost(e) {
     } finally { lock.releaseLock(); }
   }
 
+  if (body.action === 'upload') {
+    var m = String(body.dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
+    if (!m) return out_({ ok: false, error: 'Not an image' });
+    try {
+      var name = (new Date()).toISOString().slice(0, 10) + ' ' + String(body.name || 'proof').slice(0, 80);
+      return out_({ ok: true, url: uploadProof_(name, m[1], Utilities.base64Decode(m[2])) });
+    } catch (err) { return out_({ ok: false, error: 'Upload failed: ' + err.message }); }
+  }
+
   return out_({ ok: false, error: 'Unknown action' });
+}
+
+/* Proof screenshots go to a "KCS proof screenshots" folder in this account's Drive, through Apps Script's built-in Drive
+   service with the drive.file permission only: the script can see just the files it created. Each image opens by its link. */
+function proofFolder_() {
+  var id = PROPS.getProperty('PROOF_FOLDER');
+  if (id) return id;
+  id = Drive.Files.create({ name: 'KCS proof screenshots', mimeType: 'application/vnd.google-apps.folder' }, null, { fields: 'id' }).id;
+  PROPS.setProperty('PROOF_FOLDER', id);
+  return id;
+}
+function uploadProof_(name, mime, bytes) {
+  var file = Drive.Files.create({ name: name, parents: [proofFolder_()] }, Utilities.newBlob(bytes, mime, name), { fields: 'id' });
+  Drive.Permissions.create({ role: 'reader', type: 'anyone' }, file.id);
+  return 'https://drive.google.com/file/d/' + file.id + '/view';
+}
+
+// Run once from the editor after adding uploads: asks Google for the Drive permission and creates the folder.
+function setupUploads() {
+  Logger.log('Proof folder ready: https://drive.google.com/drive/folders/' + proofFolder_());
 }
